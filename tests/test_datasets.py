@@ -21,23 +21,34 @@ def test_simplify_basin(raw, expected):
     assert datasets.simplify_basin(raw) == expected
 
 
-def test_mission_and_preferred_ids():
-    assert datasets.mission_id("SEA067_M15") == "nrt_SEA067_M15"
-    assert datasets.mission_id("delayed_SEA067_M15") == "nrt_SEA067_M15"
-    available = ["nrt_A_M1", "delayed_A_M1", "nrt_B_M2"]
-    assert datasets.preferred_dataset_id("nrt_A_M1", available) == "delayed_A_M1"
-    assert datasets.preferred_dataset_id("nrt_B_M2", available) == "nrt_B_M2"
+def test_stem_and_preferred_ids():
+    assert datasets.dataset_stem("sea067_20211024T0551") == "sea067_20211024T0551"
+    assert datasets.dataset_stem("sea067_20211024T0551_D") == "sea067_20211024T0551"
+    available = ["a_R", "a_D", "b_R", "c_D"]
+    assert datasets.preferred_dataset_id("a_R", available) == "a_D"
+    assert datasets.preferred_dataset_id("b_R", available) == "b_R"
+    assert datasets.preferred_dataset_id("c_D", available) == "c_D"
+
+
+def test_mission_rows_prefer_realtime_files():
+    files = pd.DataFrame(index=["a_D", "a_R", "b_R", "c_D"])
+    assert list(datasets.mission_rows(files).index) == ["a_R", "b_R", "c_D"]
+
+
+def test_adcp_mission_name_uses_pre_og1_dataset_id():
+    assert datasets.adcp_mission_name(pd.Series({"dataset_id": "delayed_SEA044_M106"})) == "SEA044_M106"
+    assert datasets.adcp_mission_name(pd.Series({"dataset_id": "nrt_SEA044_M106"})) == "SEA044_M106"
 
 
 def test_select_missions_filters(metadata):
     selection = SelectionConfig(basins=["Bornholm Basin"], latest=None, exclude_dataset_ids=[])
     assert list(datasets.select_missions(metadata, selection).index) == [
-        "nrt_SEA001_M1",
-        "nrt_SEA002_M2",
+        "sea001_20240101T0000_R",
+        "sea002_20240301T0000_R",
     ]
 
     selection.latest = 1
-    assert list(datasets.select_missions(metadata, selection).index) == ["nrt_SEA002_M2"]
+    assert list(datasets.select_missions(metadata, selection).index) == ["sea002_20240301T0000_R"]
 
     selection = SelectionConfig(basins=[], years=[2023], latest=None)
     assert datasets.select_missions(metadata, selection).empty
@@ -45,11 +56,11 @@ def test_select_missions_filters(metadata):
 
 def test_select_missions_explicit_ids_override_filters(metadata):
     selection = SelectionConfig(
-        dataset_ids=["SEA003_M3", "delayed_SEA001_M1", "nrt_SEA999_M9"],
+        dataset_ids=["sea003_20240501T0000", "sea001_20240101T0000_D", "sea999_20240101T0000_R"],
         basins=["Bornholm Basin"],
-        exclude_dataset_ids=["nrt_SEA001_M1"],
+        exclude_dataset_ids=["sea001_20240101T0000_R"],
     )
-    assert list(datasets.select_missions(metadata, selection).index) == ["nrt_SEA003_M3"]
+    assert list(datasets.select_missions(metadata, selection).index) == ["sea003_20240501T0000_R"]
 
 
 def test_drop_overlaps_keeps_longest_mission_per_start_date():

@@ -31,15 +31,15 @@ def test_check_actual_ranges_detects_zero_filled_variable(tmp_path):
         assert download.check_actual_ranges(ds) == ["temperature"]
 
 
-def test_needs_refresh_only_when_server_has_newer_nrt_data(tmp_path):
-    parquet = tmp_path / "nrt_X.parquet"
+def test_needs_refresh_only_when_server_has_newer_realtime_data(tmp_path):
+    parquet = tmp_path / "x_R.parquet"
     end = pd.Timestamp("2026-10-14 07:09:00")
-    assert download.needs_refresh("nrt_X", end, parquet)  # nothing local yet
+    assert download.needs_refresh("x_R", end, parquet)  # nothing local yet
 
     pl.DataFrame({"time": [end - pd.Timedelta(hours=1), end]}).write_parquet(parquet)
-    assert not download.needs_refresh("nrt_X", end, parquet)
-    assert download.needs_refresh("nrt_X", end + pd.Timedelta(hours=2), parquet)
-    assert not download.needs_refresh("delayed_X", end + pd.Timedelta(hours=2), parquet)
+    assert not download.needs_refresh("x_R", end, parquet)
+    assert download.needs_refresh("x_R", end + pd.Timedelta(hours=2), parquet)
+    assert not download.needs_refresh("x_D", end + pd.Timedelta(hours=2), parquet)
 
 
 @pytest.fixture
@@ -61,13 +61,13 @@ def fake_erddap(monkeypatch):
 
 
 def test_long_datasets_are_downloaded_in_chunks(tmp_path, fake_erddap):
-    target = tmp_path / "delayed_X.nc"
+    target = tmp_path / "x_D.nc"
     start, stop = pd.Timestamp("2026-01-01"), pd.Timestamp("2026-01-21")
-    download.download_tabledap("https://example.org/erddap", "delayed_X", target, start, stop, 7)
+    download.download_tabledap("https://example.org/erddap", "x_D", target, start, stop, 7)
 
     assert len(fake_erddap) == 3
     with xr.open_dataset(target) as ds:
         # 7 + 7 days of hourly data, the empty third window is skipped
         assert ds.sizes["row"] == 14 * 24
         assert ds["time"].to_index().is_monotonic_increasing
-    assert sorted(p.name for p in tmp_path.iterdir()) == ["delayed_X.nc"]  # chunks cleaned up
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["x_D.nc"]  # chunks cleaned up

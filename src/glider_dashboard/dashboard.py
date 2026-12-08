@@ -28,7 +28,15 @@ from holoviews.streams import RangeXY, Tap
 
 from . import styles
 from .catalog import DataCatalog
-from .datasets import MAX_TIME, MIN_TIME, VOTO_INSTITUTION, drop_overlaps_fast
+from .datasets import (
+    MAX_TIME,
+    MIN_TIME,
+    REALTIME_SUFFIX,
+    TIME_END,
+    TIME_START,
+    VOTO_INSTITUTION,
+    drop_overlaps_fast,
+)
 from .processing import concat_missions, mld_profile
 
 #: Hidden widgets get this precedence, visible ones get ``VISIBLE``.
@@ -95,12 +103,8 @@ def cbar_range_name(variable: str) -> str:
 
 
 def dataset_choices(dataset_ids) -> dict[str, str]:
-    """Map display labels (without ``nrt_`` prefix) to mission IDs."""
-    return {
-        dsid.removeprefix("nrt_"): dsid
-        for dsid in dataset_ids
-        if not dsid.startswith("delayed_")
-    }
+    """Map display labels (without the ``_R`` suffix) to mission IDs."""
+    return {dsid.removesuffix(REALTIME_SUFFIX): dsid for dsid in dataset_ids}
 
 
 class GliderDashboard(param.Parameterized):
@@ -141,7 +145,7 @@ class GliderDashboard(param.Parameterized):
 
     # -- section plots ------------------------------------------------------ #
     pick_variables = param.ListSelector(
-        default=["temperature"],
+        default=["TEMP"],
         allow_None=False,
         objects=[],
         label="variable",
@@ -198,14 +202,14 @@ class GliderDashboard(param.Parameterized):
         precedence=HIDDEN,
     )
     pick_scatter_x = param.Selector(
-        default="salinity",
+        default="PSAL",
         allow_None=False,
         objects=[],
         label="X-axis variable",
         precedence=HIDDEN,
     )
     pick_scatter_y = param.Selector(
-        default="temperature",
+        default="TEMP",
         allow_None=False,
         objects=[],
         label="Y-axis variable",
@@ -399,17 +403,17 @@ class GliderDashboard(param.Parameterized):
         profile_num = (
             self.data_in_view.filter(pl.col("time") > x)
             .first()
-            .select(pl.col("profile_num"))
+            .select(pl.col("PROFILE_NUMBER"))
             .collect()[0, 0]
         )
-        profile = self.data_in_view.filter(pl.col("profile_num") == profile_num).collect()
+        profile = self.data_in_view.filter(pl.col("PROFILE_NUMBER") == profile_num).collect()
         nextprofile = self.data_in_view.filter(
-            pl.col("profile_num") == profile_num + 1
+            pl.col("PROFILE_NUMBER") == profile_num + 1
         ).collect()
 
         def profile_curve(profile, variable):
-            if "profile_direction" in profile.columns:
-                descending = profile.select(pl.col("profile_direction").mean())[0, 0] > 0
+            if "PROFILE_DIRECTION" in profile.columns:
+                descending = profile.select(pl.col("PROFILE_DIRECTION").mean())[0, 0] > 0
             else:  # e.g. GDAC data
                 depth = profile["depth"].drop_nulls()
                 descending = not depth.first() > depth.last()
@@ -478,8 +482,8 @@ class GliderDashboard(param.Parameterized):
         self.param.pick_TS_color_variable.precedence = VISIBLE
         self.param.pick_activate_scatter_link.precedence = VISIBLE
         if self.pick_scatter == "TS":
-            self.pick_scatter_x = "salinity"
-            self.pick_scatter_y = "temperature"
+            self.pick_scatter_x = "PSAL"
+            self.pick_scatter_y = "TEMP"
             self.param.pick_scatter_x.precedence = HIDDEN
             self.param.pick_scatter_y.precedence = HIDDEN
         elif self.pick_scatter == "profiles":
@@ -644,7 +648,7 @@ class GliderDashboard(param.Parameterized):
             )
         else:
             scatter = rasterize(dmap_scatter, pixel_ratio=pixel_ratio).opts(cnorm="eq_hist")
-        if self.pick_scatter_y in ["depth", "pressure", "z"]:
+        if self.pick_scatter_y in ["depth", "PRES", "z"]:
             scatter = scatter.opts(invert_yaxis=True)
 
         xlim, ylim, clim = self._scatter_limits()
@@ -653,7 +657,7 @@ class GliderDashboard(param.Parameterized):
     def _create_scatter_overlay(self, range_stream, tap_stream):
         """Clicked profile (and density contours for TS diagrams) on the scatter plot."""
         clicked_profile = hv.DynamicMap(self.get_xsection_TS_profile, streams=[tap_stream])
-        if (self.pick_scatter_x, self.pick_scatter_y) == ("salinity", "temperature"):
+        if (self.pick_scatter_x, self.pick_scatter_y) == ("PSAL", "TEMP"):
             density = hv.DynamicMap(self.get_density_contours, streams=[range_stream])
             clicked_profile = clicked_profile * density.opts(alpha=0.5)
         return clicked_profile
@@ -683,8 +687,8 @@ class GliderDashboard(param.Parameterized):
                 stat_time("max").str.to_datetime("%Y-%m-%d %H:%M:%S%.f")
                 - stat_time("min").str.to_datetime("%Y-%m-%d %H:%M:%S%.f")
             ).item(),
-            "Number of Profiles": self._stat("max", "profile_num")
-            - self._stat("min", "profile_num"),
+            "Number of Profiles": self._stat("max", "PROFILE_NUMBER")
+            - self._stat("min", "PROFILE_NUMBER"),
             "Maximum Depth (m)": self._stat("max", "depth"),
         }
         df_data_summary = pd.DataFrame.from_dict(
@@ -774,7 +778,7 @@ class GliderDashboard(param.Parameterized):
 
     def get_xsection_mld(self, x_range, y_range):
         dfmld = (
-            self.mixed_layer_depth("temperature", thresh=0.3, ref_depth=5, verbose=False)
+            self.mixed_layer_depth("TEMP", thresh=0.3, ref_depth=5, verbose=False)
             .sort("time")
             .to_pandas()
         )
@@ -788,7 +792,7 @@ class GliderDashboard(param.Parameterized):
             variables.append(self.pick_contours)
         if self.pick_scatter_bool:
             # for TS and profile plots
-            variables += ["pressure", "salinity", "temperature"]
+            variables += ["PRES", "PSAL", "TEMP"]
             variables += [self.pick_scatter_x, self.pick_scatter_y, self.pick_TS_color_variable]
         return list({v for v in variables if v})
 
@@ -815,7 +819,7 @@ class GliderDashboard(param.Parameterized):
             # the previous data and statistics for the other plots
             empty = pl.DataFrame(
                 schema={"time": pl.Datetime("ns"), "depth": pl.Float32}
-                | {v: pl.Float32 for v in {*variables, "temperature", "salinity"} - {"time", "depth"}}
+                | {v: pl.Float32 for v in {*variables, "TEMP", "PSAL"} - {"time", "depth"}}
             )
             return self.create_single_ds_plot_raster(empty, variables)
 
@@ -860,7 +864,7 @@ class GliderDashboard(param.Parameterized):
     def create_single_ds_plot_raster(data, variables):
         """``hv.Points`` over time and depth with ``variables`` as value dimensions."""
         # temperature and salinity always need to be present for the TS lasso to work
-        variables = set(variables) | {"temperature", "salinity"}
+        variables = set(variables) | {"TEMP", "PSAL"}
         kdims = ["time", "depth"]
         # a dimension cannot be both key and value; plot copies instead
         for variable in variables.intersection(kdims):
@@ -891,11 +895,11 @@ class GliderDashboard(param.Parameterized):
         profile_num = (
             self.data_in_view.filter(pl.col("time") > x)
             .first()
-            .select(pl.col("profile_num"))
+            .select(pl.col("PROFILE_NUMBER"))
             .collect()
             .item()
         )
-        profile = self.data_in_view.filter(pl.col("profile_num") == profile_num).collect()
+        profile = self.data_in_view.filter(pl.col("PROFILE_NUMBER") == profile_num).collect()
         return hv.Curve(
             data=profile.to_pandas().dropna(subset=[xvar, yvar]),
             kdims=xvar,
@@ -905,10 +909,10 @@ class GliderDashboard(param.Parameterized):
     def get_density_contours(self, x_range, y_range):
         """Potential density (sigma-0) contours for the TS diagram."""
         # +/- 5 gives plenty of space for the density lines if the user zooms out
-        smin = self._stat("1%", "salinity") - 5
-        smax = self._stat("99%", "salinity") + 5
-        tmin = self._stat("1%", "temperature") - 5
-        tmax = self._stat("99%", "temperature") + 5
+        smin = self._stat("1%", "PSAL") - 5
+        smax = self._stat("99%", "PSAL") + 5
+        tmin = self._stat("1%", "TEMP") - 5
+        tmax = self._stat("99%", "TEMP") + 5
 
         xdim = int(round((smax - smin) / 0.1 + 1, 0))
         ydim = int(round((tmax - tmin) + 1, 0))
@@ -929,7 +933,7 @@ class GliderDashboard(param.Parameterized):
             dict(
                 time=meta[MIN_TIME].values,
                 y=5,
-                text=meta.index.str.replace("nrt_", ""),
+                text=meta.index.str.removesuffix(REALTIME_SUFFIX),
             )
         )
         return hv.Overlay(
@@ -963,8 +967,8 @@ class GliderDashboard(param.Parameterized):
             One row per profile with columns ``mld`` and ``time``.
         """
         groups = self.data_in_view_small.select(
-            pl.col([variable, "depth", "time", "profile_num"])
-        ).group_by("profile_num")
+            pl.col([variable, "depth", "time", "PROFILE_NUMBER"])
+        ).group_by("PROFILE_NUMBER")
         mld = groups.map_groups(
             lambda group_df: mld_profile(group_df, variable, thresh, ref_depth, verbose),
             schema=pl.Schema({"mld": pl.Float32, "time": pl.Time}),
@@ -1102,9 +1106,8 @@ class MetaDashboard(param.Parameterized):
         super().__init__(**params)
         self.param.pick_serial.objects = [
             "glider_serial",
-            "optics_serial",
-            "altimeter_serial",
-            "irradiance_serial",
+            "SENSOR_FLUOROMETERS_sensor_serial_number",
+            "SENSOR_RADIOMETERS_sensor_serial_number",
             "project",
         ] + list(catalog.all_metadata.columns)
 
@@ -1114,12 +1117,15 @@ class MetaDashboard(param.Parameterized):
         dims = self.pick_serial
         fig = px.timeline(
             dfm,
-            x_start="time_coverage_start (UTC)",
-            x_end="time_coverage_end (UTC)",
+            x_start=TIME_START,
+            x_end=TIME_END,
             y="basin",
             hover_name=dfm.index,
             color_discrete_map={0: "lightgrey", "nan": "grey"},
-            hover_data=["ctd_serial", "optics_serial"],
+            hover_data=[
+                "SENSOR_CTD_sensor_serial_number",
+                "SENSOR_FLUOROMETERS_sensor_serial_number",
+            ],
             color=dims,
             pattern_shape=dims,
             height=400,
@@ -1135,31 +1141,29 @@ class MetaDashboard(param.Parameterized):
 
 #: Columns of the metadata table page.
 METADATA_TABLE_COLUMNS = [
-    "datasetID",
+    "id",
     "basin",
-    "time_coverage_start (UTC)",
-    "time_coverage_end (UTC)",
+    TIME_START,
+    TIME_END,
     "date_issued (UTC)",
     "project",
-    "glider_model",
+    "platform_model",
+    "glider_name",
     "glider_serial",
-    "ctd_model",
-    "ctd_long_name",
-    "ctd_serial",
-    "oxygen_model",
-    "oxygen_serial",
-    "oxygen_long_name",
-    "oxygen_calibration_date (UTC)",
-    "altimeter_model",
-    "altimeter_serial",
-    "optics_make_model",
-    "optics_serial",
-    "optics_long_name",
-    "irradiance_model",
-    "irradiance_serial",
-    "turbulence_long_name",
+    "deployment_id",
+    "SENSOR_CTD_long_name",
+    "SENSOR_CTD_sensor_serial_number",
+    "SENSOR_DISSOLVED_GAS_SENSORS_long_name",
+    "SENSOR_DISSOLVED_GAS_SENSORS_sensor_serial_number",
+    "SENSOR_DISSOLVED_GAS_SENSORS_sensor_calibration_date (UTC)",
+    "SENSOR_FLUOROMETERS_long_name",
+    "SENSOR_FLUOROMETERS_sensor_serial_number",
+    "SENSOR_RADIOMETERS_long_name",
+    "SENSOR_RADIOMETERS_sensor_serial_number",
+    "SENSOR_CURRENT_PROFILERS_long_name",
+    "SENSOR_CURRENT_PROFILERS_sensor_serial_number",
+    "SENSOR_MICROSTRUCTURE_SENSORS_long_name",
     "metadata_link",
-    "summary",
     "comment",
     "variables",
 ]
@@ -1171,7 +1175,7 @@ def create_metadata_table(catalog: DataCatalog):
     return pn.Row(
         pn.widgets.Tabulator(
             df[[c for c in METADATA_TABLE_COLUMNS if c in df.columns]],
-            frozen_columns=["datasetID"],
+            frozen_columns=["id"],
             header_filters=True,
             sizing_mode="stretch_both",
             page_size=20,

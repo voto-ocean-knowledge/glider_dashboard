@@ -52,7 +52,11 @@ class SelectionConfig:
     years: list[int] = field(default_factory=list)
     latest: int | None = 3
     exclude_dataset_ids: list[str] = field(
-        default_factory=lambda: ["nrt_SEA067_M15", "nrt_SEA079_M14", "nrt_SEA061_M63"]
+        default_factory=lambda: [
+            "sea067_20211024T0551",
+            "sea079_20230906T1149",
+            "sea061_20220815T0804",
+        ]
     )
 
 

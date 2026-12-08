@@ -1,7 +1,7 @@
 """Download glider data from ERDDAP and convert it to parquet.
 
 For every selected mission one NetCDF file is downloaded (the delayed-mode
-dataset if it exists, else the near-real-time one) and converted into two
+dataset ``*_D`` if it exists, else the real-time one ``*_R``) and converted into two
 parquet files read by the dashboard:
 
 ``<dataset_id>.parquet``
@@ -10,7 +10,7 @@ parquet files read by the dashboard:
     Data averaged into 0.2 m depth bins and 3 h periods, used for statistics
     and zoomed-out views.
 
-Existing files are reused. Near-real-time missions are downloaded again only
+Existing files are reused. Real-time missions are downloaded again only
 when ERDDAP has newer data than the local copy (the mission is still ongoing).
 
 Long missions are requested from ERDDAP in time chunks: very large single
@@ -86,11 +86,11 @@ def local_max_time(parquet_file: Path):
 
 
 def needs_refresh(dataset_id: str, server_max_time, parquet_file: Path) -> bool:
-    """True for nrt datasets for which ERDDAP has newer data than the local copy.
+    """True for real-time datasets for which ERDDAP has newer data than the local copy.
 
     Delayed-mode datasets are final and never refreshed.
     """
-    if not dataset_id.startswith("nrt"):
+    if not dataset_id.endswith(datasets.REALTIME_SUFFIX):
         return False
     local = local_max_time(parquet_file)
     if local is None or pd.isna(server_max_time):
@@ -169,7 +169,11 @@ def download_tabledap(
             chunk_file = path.with_name(f"{path.stem}.chunk{i:03d}.nc")
             logger.info(
                 "  %s chunk %d/%d (%s to %s)",
-                dataset_id, i + 1, len(edges) - 1, chunk_start.date(), chunk_stop.date(),
+                dataset_id,
+                i + 1,
+                len(edges) - 1,
+                chunk_start.date(),
+                chunk_stop.date(),
             )
             try:
                 _download_checked(
@@ -205,8 +209,16 @@ def download_tabledap(
 # --------------------------------------------------------------------------- #
 
 
-def download_voto_dataset(config: Config, dataset_id: str, start, stop, refresh: bool) -> None:
-    """Download a VOTO dataset (and its ADCP file for delayed-mode data)."""
+def adcp_path(config: Config, adcp_name: str | None) -> Path | None:
+    """Local path of the ADCP file ``<adcp_name>_adcp_proc.nc``, see
+    :func:`~glider_dashboard.datasets.adcp_mission_name`."""
+    return config.data_dir / f"{adcp_name}_adcp_proc.nc" if adcp_name else None
+
+
+def download_voto_dataset(
+    config: Config, dataset_id: str, start, stop, refresh: bool, adcp_name: str | None = None
+) -> None:
+    """Download a VOTO dataset (and its ADCP file ``adcp_name`` for delayed-mode data)."""
     nc_file = config.data_dir / f"{dataset_id}.nc"
     if nc_file.is_file() and not refresh:
         logger.info("%s already downloaded", nc_file.name)
@@ -216,18 +228,18 @@ def download_voto_dataset(config: Config, dataset_id: str, start, stop, refresh:
             config.voto.server, dataset_id, nc_file, start, stop, config.voto.chunk_days
         )
 
-    if dataset_id.startswith("delayed_"):
-        mission = dataset_id.removeprefix("delayed_")
-        adcp_file = config.data_dir / f"{mission}_adcp_proc.nc"
+    adcp_file = adcp_path(config, adcp_name)
+    if dataset_id.endswith(datasets.DELAYED_SUFFIX) and adcp_file is not None:
         if not adcp_file.is_file():
             try:
-                download_file(f"{config.voto.adcp_files_url}/{mission}_adcp_proc.nc", adcp_file)
+                download_file(f"{config.voto.adcp_files_url}/{adcp_file.name}", adcp_file)
             except OSError as err:
                 logger.info("No ADCP data for %s (%s)", dataset_id, err)
 
 
 def _merge_adcp(ds: xarray.Dataset, adcp_file: Path) -> xarray.Dataset:
     """Interpolate ADCP velocities onto the glider time/depth samples."""
+    logger.info("Merging ADCP file...")
     with xarray.open_dataset(adcp_file) as adcp:
         adcp = (
             adcp.set_index({"profile_index": "time"})
@@ -236,25 +248,39 @@ def _merge_adcp(ds: xarray.Dataset, adcp_file: Path) -> xarray.Dataset:
         )
         interpolated = adcp.interp(
             profile_index=ds["time"], depth=ds["depth"], method="linear"
-        ).reset_coords("profile_index")
+        ).reset_coords(drop=True)  # drop the interpolated profile_index and depth coords
         for name, adcp_name in ADCP_VARIABLES.items():
             ds[name] = interpolated[adcp_name]
     return ds
 
 
-def convert_voto_dataset(config: Config, dataset_id: str) -> None:
-    """Convert a downloaded VOTO NetCDF file to the full and small parquet files."""
+def convert_voto_dataset(config: Config, dataset_id: str, adcp_name: str | None = None) -> None:
+    """Convert a downloaded VOTO NetCDF file to the full and small parquet files.
+
+    ADCP data is merged into delayed-mode datasets if ``adcp_name`` names a
+    downloaded ADCP file.
+    """
     nc_file = config.data_dir / f"{dataset_id}.nc"
-    mission = dataset_id.removeprefix("delayed_")
-    adcp_file = config.data_dir / f"{mission}_adcp_proc.nc"
+    adcp_file = adcp_path(config, adcp_name)
+    if not dataset_id.endswith(datasets.DELAYED_SUFFIX):
+        adcp_file = None
 
     logger.info("Converting %s to parquet", dataset_id)
+    # Load the whole file before any indexing: drop_duplicates on the lazily
+    # opened file reads every variable through a scattered index, which is
+    # ~100x slower than reading the file once.
     with xarray.open_dataset(nc_file, drop_variables="ad2cp_time") as ds:
-        if "time" not in ds["depth"].dims:
-            # some datasets come from ERDDAP with a "row" instead of "time" dimension
-            ds = ds.swap_dims({"row": "time"})
-        ds = ds.drop_duplicates(dim="time").load()
-    if adcp_file.is_file():
+        ds = ds.load()
+    if "time" not in ds["depth"].dims:
+        # some datasets come from ERDDAP with a "row" instead of "time" dimension
+        ds = ds.swap_dims({"row": "time"})
+    # OG1 files have latitude, longitude and depth as coordinates
+    ds = ds.drop_duplicates(dim="time").reset_coords()
+    # OG1 files contain text and timestamp variables (e.g. PLATFORM_MODEL, TIME_GPS)
+    ds = ds.drop_vars(
+        [name for name, var in ds.data_vars.items() if not np.issubdtype(var.dtype, np.number)]
+    )
+    if adcp_file is not None and adcp_file.is_file():
         ds = _merge_adcp(ds, adcp_file)
 
     df = ds.to_pandas().sort_index()
@@ -276,9 +302,9 @@ def small_frame(df: pd.DataFrame) -> pl.DataFrame:
     # Keep the mean (fractional) profile number of each bin: integer profile
     # numbers per time bin would undercount the total number of profiles shown
     # in the statistics.
-    profile_num = ds["profile_num"].mean(dim="depth").values
+    profile_num = ds["PROFILE_NUMBER"].mean(dim="depth").values
     xv, _ = np.meshgrid(profile_num, np.arange(len(ds.indexes["depth"])))
-    ds["profile_num"] = (["depth", "time"], xv)
+    ds["PROFILE_NUMBER"] = (["depth", "time"], xv)
     return pl.from_dataframe(ds.to_dataframe().reset_index("depth").astype(np.float32))
 
 
@@ -297,15 +323,16 @@ def update_voto(config: Config) -> list[str]:
     logger.info("%d missions selected: %s", len(missions), ", ".join(missions.index))
 
     failed = []
-    for nrt_id in missions.index:
-        dataset_id = datasets.preferred_dataset_id(nrt_id, all_datasets.index)
+    for mission_id, mission in missions.iterrows():
+        dataset_id = datasets.preferred_dataset_id(mission_id, all_datasets.index)
+        adcp_name = datasets.adcp_mission_name(mission)
         start, stop = all_datasets.loc[dataset_id, [datasets.MIN_TIME, datasets.MAX_TIME]]
         parquet_file = config.data_dir / f"{dataset_id}.parquet"
         try:
             refresh = needs_refresh(dataset_id, stop, parquet_file)
-            download_voto_dataset(config, dataset_id, start, stop, refresh)
+            download_voto_dataset(config, dataset_id, start, stop, refresh, adcp_name)
             if refresh or not parquet_file.is_file():
-                convert_voto_dataset(config, dataset_id)
+                convert_voto_dataset(config, dataset_id, adcp_name)
         except Exception:
             logger.exception("Failed to prepare %s", dataset_id)
             failed.append(dataset_id)

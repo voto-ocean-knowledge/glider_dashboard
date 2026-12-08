@@ -11,7 +11,7 @@ logger = logging.getLogger(__name__)
 
 
 def concat_missions(frames: list[pl.LazyFrame]) -> pl.LazyFrame:
-    """Concatenate mission frames, keeping ``profile_num`` unique.
+    """Concatenate mission frames, keeping ``PROFILE_NUMBER`` unique.
 
     The profile numbers of every frame are offset by the last profile number
     of the previous frame, so they keep increasing monotonically across
@@ -21,18 +21,18 @@ def concat_missions(frames: list[pl.LazyFrame]) -> pl.LazyFrame:
     frames = list(frames)
     for index in range(1, len(frames)):
         offset = (
-            frames[index - 1].select("profile_num").last().collect()["profile_num"].item()
+            frames[index - 1].select("PROFILE_NUMBER").last().collect()["PROFILE_NUMBER"].item()
         )
-        frames[index] = frames[index].with_columns(pl.col("profile_num") + offset)
+        frames[index] = frames[index].with_columns(pl.col("PROFILE_NUMBER") + offset)
     return pl.concat(frames, how="diagonal_relaxed")
 
 
 def add_dive_column(df: pl.LazyFrame | pl.DataFrame):
-    """Add a ``dives`` column: ``profile_num`` for dives, +0.5 for climbs."""
+    """Add a ``dives`` column: ``PROFILE_NUMBER`` for dives, +0.5 for climbs."""
     return df.with_columns(
-        dives=pl.when(pl.col("profile_direction") == 1)
-        .then(pl.col("profile_num"))
-        .otherwise(pl.col("profile_num") + 0.5)
+        dives=pl.when(pl.col("PROFILE_DIRECTION") == 1)
+        .then(pl.col("PROFILE_NUMBER"))
+        .otherwise(pl.col("PROFILE_NUMBER") + 0.5)
     )
 
 
@@ -49,7 +49,7 @@ def mld_profile(
     ----------
     df : polars.DataFrame
         One profile with columns ``variable``, ``depth``, ``time`` and
-        ``profile_num``. Depth is positive downwards.
+        ``PROFILE_NUMBER``. Depth is positive downwards.
     variable : str
         Variable for the threshold criterion (e.g. temperature or density).
     thresh : float
@@ -66,7 +66,7 @@ def mld_profile(
         One row with columns ``mld`` (positive, NaN if undetermined) and
         ``time`` (time of the first observation in the profile).
     """
-    divenum = df["profile_num"].first()
+    divenum = df["PROFILE_NUMBER"].first()
     ptime = df["time"].first()
     df = df.with_columns(pl.col("depth").neg()).drop_nulls(subset=[variable, "depth"])
 

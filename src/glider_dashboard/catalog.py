@@ -25,7 +25,8 @@ logger = logging.getLogger(__name__)
 class DataCatalog:
     """Metadata tables and lazily loaded mission data.
 
-    Missions are keyed by their nrt ID (GDAC datasets by their own ID). Only
+    Missions are keyed by their real-time (``*_R``) ID (GDAC datasets by their
+    own ID). Only
     missions whose parquet files exist in ``data_dir`` are included; run
     ``glider-dashboard download`` to fetch them.
 
@@ -49,7 +50,7 @@ class DataCatalog:
     missions : pandas.DataFrame
         ``allDatasets`` rows of :attr:`mission_ids`, with institution and the
         time coverage of the data actually shown (the delayed-mode dataset
-        often covers a longer period than the nrt one).
+        often covers a longer period than the real-time one).
     metadata : pandas.DataFrame
         VOTO metadata of the missions with local data.
     variables : list of str
@@ -75,9 +76,9 @@ class DataCatalog:
 
         self._frames: dict[str, pl.LazyFrame] = {}
         voto_ids = [
-            nrt_id
-            for nrt_id in metadata.index
-            if nrt_id in voto_datasets.index and self._scan(self.data_id(nrt_id))
+            mission_id
+            for mission_id in metadata.index
+            if mission_id in voto_datasets.index and self._scan(self.data_id(mission_id))
         ]
         gdac_ids = [
             dsid
@@ -125,7 +126,7 @@ class DataCatalog:
         Parameters
         ----------
         mission_id : str
-            nrt mission ID or GDAC dataset ID.
+            VOTO mission ID or GDAC dataset ID.
         small : bool
             Return the depth/time binned version instead of full resolution.
         """
@@ -148,16 +149,27 @@ class DataCatalog:
         return True
 
 
+#: IOOS GDAC variable names and their OG1 equivalents used in VOTO data.
+GDAC_TO_OG1 = {
+    "temperature": "TEMP",
+    "salinity": "PSAL",
+    "conductivity": "CNDC",
+    "pressure": "PRES",
+    "density": "DENSITY",
+    "profile_id": "PROFILE_NUMBER",
+}
+
+
 def _harmonise_gdac(frame: pl.LazyFrame) -> pl.LazyFrame:
-    """Make a GDAC frame look like a VOTO one (numeric columns, naive ns time)."""
-    if "profile_num" in frame.collect_schema().names():
-        # a VOTO dataset on the GDAC has both profile_num and profile_id,
-        # which would give duplicate columns after the rename below
-        frame = frame.drop("profile_num")
+    """Make a GDAC frame look like a VOTO one (OG1 names, numeric columns, naive ns time)."""
+    names = frame.collect_schema().names()
+    # columns that would be duplicated by the rename below
+    duplicates = [og1 for gdac, og1 in GDAC_TO_OG1.items() if gdac in names and og1 in names]
     return (
-        frame.drop(cs.string())
+        frame.drop(duplicates)
+        .drop(cs.string())
         .with_columns(pl.col("time").dt.cast_time_unit("ns").dt.replace_time_zone(None))
-        .rename({"profile_id": "profile_num"})
+        .rename(GDAC_TO_OG1, strict=False)
     )
 
 

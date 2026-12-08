@@ -21,8 +21,9 @@ voto:
 # Which VOTO missions to download and show. All filters are combined; an empty
 # list or `null` means "do not filter on this".
 selection:
-  # Explicit mission IDs, e.g. [nrt_SEA067_M15, SEA078_M43]. When given, the
-  # project/basins/years filters below are ignored.
+  # Explicit mission IDs, e.g. [sea044_20250610T1408_R, sea078_20230316T1019].
+  # The _R/_D suffix is optional, the delayed-mode data is shown when it
+  # exists. When given, the project/basins/years filters below are ignored.
   dataset_ids: []
   project: SAMBA
   basins: [Bornholm Basin]
@@ -32,7 +33,8 @@ selection:
   # downloads small; set to null to download everything that matches.
   latest: 3
   # Missions that are known to be broken.
-  exclude_dataset_ids: [nrt_SEA067_M15, nrt_SEA079_M14, nrt_SEA061_M63]
+  # (formerly nrt_SEA067_M15, nrt_SEA079_M14, nrt_SEA061_M63)
+  exclude_dataset_ids: [sea067_20211024T0551, sea079_20230906T1149, sea061_20220815T0804]
 
 # IOOS glider GDAC. Disabled by default; enabling it downloads a lot of data.
 gdac:
