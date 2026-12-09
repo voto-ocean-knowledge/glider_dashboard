@@ -37,7 +37,7 @@ from .datasets import (
     VOTO_INSTITUTION,
     drop_overlaps_fast,
 )
-from .processing import concat_missions, mld_profile
+from .processing import concat_missions, mixed_layer_depth
 
 #: Hidden widgets get this precedence, visible ones get ``VISIBLE``.
 HIDDEN = -10
@@ -323,8 +323,26 @@ class GliderDashboard(param.Parameterized):
     # Statistics of the data in view
     # ------------------------------------------------------------------ #
 
+    def _add_stats(self, columns):
+        """Add the statistics of ``columns`` of the data in view to ``self.stats``."""
+        available = self.data_in_view_small.collect_schema().names()
+        new = [c for c in dict.fromkeys(columns) if c in available and c not in self.stats.columns]
+        if not new:
+            return
+        described = self.data_in_view_small.select(new).describe((0.01, 0.05, 0.99))
+        if self.stats.is_empty():
+            self.stats = described
+        else:
+            self.stats = self.stats.hstack(described.drop("statistic"))
+
     def _stat(self, statistic: str, column: str):
-        """One value from ``self.stats`` (output of ``polars.describe``)."""
+        """One value from ``self.stats`` (output of ``polars.describe``).
+
+        Statistics of a column are computed when first needed, e.g. for a
+        newly chosen scatter variable before the data in view is reloaded.
+        """
+        if column not in self.stats.columns and self.data_in_view_small is not None:
+            self._add_stats([column])
         return self.stats.filter(pl.col("statistic") == statistic)[column].item()
 
     def _padded_range(self, column: str, lower: str = "5%"):
@@ -400,16 +418,18 @@ class GliderDashboard(param.Parameterized):
         if self.data_in_view is None:
             return
 
-        profile_num = (
-            self.data_in_view.filter(pl.col("time") > x)
-            .first()
-            .select(pl.col("PROFILE_NUMBER"))
-            .collect()[0, 0]
+        profile_num = self._profile_at(x)
+        columns = ["depth", *self.pick_variables]
+        if "PROFILE_DIRECTION" in self.data_in_view.collect_schema().names():
+            columns.append("PROFILE_DIRECTION")
+        # load only the plotted columns of the two profiles
+        profiles = (
+            self.data_in_view.filter(pl.col("PROFILE_NUMBER").is_in([profile_num, profile_num + 1]))
+            .select(*dict.fromkeys(columns), "PROFILE_NUMBER")
+            .collect()
         )
-        profile = self.data_in_view.filter(pl.col("PROFILE_NUMBER") == profile_num).collect()
-        nextprofile = self.data_in_view.filter(
-            pl.col("PROFILE_NUMBER") == profile_num + 1
-        ).collect()
+        profile = profiles.filter(pl.col("PROFILE_NUMBER") == profile_num)
+        nextprofile = profiles.filter(pl.col("PROFILE_NUMBER") == profile_num + 1)
 
         def profile_curve(profile, variable):
             if "PROFILE_DIRECTION" in profile.columns:
@@ -778,7 +798,7 @@ class GliderDashboard(param.Parameterized):
 
     def get_xsection_mld(self, x_range, y_range):
         dfmld = (
-            self.mixed_layer_depth("TEMP", thresh=0.3, ref_depth=5, verbose=False)
+            self.mixed_layer_depth("TEMP", thresh=0.3, ref_depth=5)
             .sort("time")
             .to_pandas()
         )
@@ -855,7 +875,10 @@ class GliderDashboard(param.Parameterized):
             self.data_in_view_small = self.data_in_view_small.filter(
                 (pl.col("depth") > self.startY) & (pl.col("depth") < self.endY)
             )
-        self.stats = self.data_in_view_small.describe((0.01, 0.05, 0.99))
+        # only for the columns that are used now: describing all (~70) columns
+        # of OG1 data takes seconds. Others are added on demand, see _stat.
+        self.stats = pl.DataFrame()
+        self._add_stats(["time", "depth", "PROFILE_NUMBER", "TEMP", "PSAL", *variables])
         if self.pick_show_metadata:
             self.update_markdown()
         return self.create_single_ds_plot_raster(self.data_in_view, variables)
@@ -892,14 +915,12 @@ class GliderDashboard(param.Parameterized):
         if (self.data_in_view is None) or np.isnan(x) or np.isnan(y):
             return hv.Curve([])
 
-        profile_num = (
-            self.data_in_view.filter(pl.col("time") > x)
-            .first()
-            .select(pl.col("PROFILE_NUMBER"))
+        profile_num = self._profile_at(x)
+        profile = (
+            self.data_in_view.filter(pl.col("PROFILE_NUMBER") == profile_num)
+            .select(*dict.fromkeys([xvar, yvar]))
             .collect()
-            .item()
         )
-        profile = self.data_in_view.filter(pl.col("PROFILE_NUMBER") == profile_num).collect()
         return hv.Curve(
             data=profile.to_pandas().dropna(subset=[xvar, yvar]),
             kdims=xvar,
@@ -944,7 +965,16 @@ class GliderDashboard(param.Parameterized):
             ]
         )
 
-    def mixed_layer_depth(self, variable, thresh=0.01, ref_depth=-10, verbose=True):
+    def _profile_at(self, x):
+        """Number of the first profile after time ``x`` in the data in view."""
+        return (
+            self.data_in_view.filter(pl.col("time") > x)
+            .select(pl.col("PROFILE_NUMBER").first())
+            .collect()
+            .item()
+        )
+
+    def mixed_layer_depth(self, variable, thresh=0.01, ref_depth=10):
         """
         Calculates the MLD for ungridded glider array.
 
@@ -958,22 +988,15 @@ class GliderDashboard(param.Parameterized):
         thresh : float
             threshold for difference of variable
         ref_depth : float
-            reference depth for difference
-        verbose : bool, optional
+            reference depth (positive, in m) for difference
 
         Return
         ------
         mld : polars.DataFrame
-            One row per profile with columns ``mld`` and ``time``.
+            One row per profile with columns ``mld`` and ``time``, see
+            :func:`~glider_dashboard.processing.mixed_layer_depth`.
         """
-        groups = self.data_in_view_small.select(
-            pl.col([variable, "depth", "time", "PROFILE_NUMBER"])
-        ).group_by("PROFILE_NUMBER")
-        mld = groups.map_groups(
-            lambda group_df: mld_profile(group_df, variable, thresh, ref_depth, verbose),
-            schema=pl.Schema({"mld": pl.Float32, "time": pl.Time}),
-        )
-        return mld.collect()
+        return mixed_layer_depth(self.data_in_view_small, variable, thresh, ref_depth)
 
     # ------------------------------------------------------------------ #
     # Layout

@@ -70,7 +70,7 @@ def test_section_data_and_statistics(catalog):
     xlim, ylim, _ = dashboard._scatter_limits()
     assert xlim[0] < xlim[1] and ylim[0] < ylim[1]
 
-    mld = dashboard.mixed_layer_depth("TEMP", thresh=0.3, ref_depth=5, verbose=False)
+    mld = dashboard.mixed_layer_depth("TEMP", thresh=0.3, ref_depth=5)
     assert mld.height == 12
 
 
@@ -98,3 +98,14 @@ def test_view_without_missions_draws_empty_plot(catalog):
     points = dashboard.get_xsection_raster(x_range=x_range, y_range=(0, 50), x=np.nan, y=np.nan)
     assert len(points) == 0
     hv.render(rasterize(points, aggregator=dsh.mean("TEMP")))  # must not raise
+
+
+def test_new_scatter_variable_gets_statistics(catalog):
+    dashboard = GliderDashboard(catalog, pick_variables=["TEMP"])
+    dashboard.get_xsection_raster(x_range=(None, None), y_range=(None, None), x=None, y=None)
+    dashboard.pick_scatter_bool = True
+    dashboard.pick_scatter = "custom"
+    dashboard.pick_scatter_x = "PROFILE_DIRECTION"  # not in the statistics yet
+    xlim, _, _ = dashboard._scatter_limits()
+    assert xlim[0] < xlim[1]
+    assert isinstance(dashboard.create_dynmap(), pn.Column)

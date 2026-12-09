@@ -2,12 +2,8 @@
 
 from __future__ import annotations
 
-import logging
-
 import numpy as np
 import polars as pl
-
-logger = logging.getLogger(__name__)
 
 
 def concat_missions(frames: list[pl.LazyFrame]) -> pl.LazyFrame:
@@ -36,19 +32,22 @@ def add_dive_column(df: pl.LazyFrame | pl.DataFrame):
     )
 
 
-def mld_profile(
-    df: pl.DataFrame,
+def mixed_layer_depth(
+    frame: pl.LazyFrame | pl.DataFrame,
     variable: str,
     thresh: float,
     ref_depth: float,
-    verbose: bool = True,
 ) -> pl.DataFrame:
-    """Mixed layer depth of a single profile using a threshold criterion.
+    """Mixed layer depth of every profile using a threshold criterion.
+
+    The mixed layer ends at the shallowest depth below ``ref_depth`` where
+    ``variable`` differs by more than ``thresh`` from its value at the
+    observation closest to ``ref_depth``. Computed for all profiles at once.
 
     Parameters
     ----------
-    df : polars.DataFrame
-        One profile with columns ``variable``, ``depth``, ``time`` and
+    frame : polars.LazyFrame or polars.DataFrame
+        Observations with columns ``variable``, ``depth``, ``time`` and
         ``PROFILE_NUMBER``. Depth is positive downwards.
     variable : str
         Variable for the threshold criterion (e.g. temperature or density).
@@ -57,42 +56,38 @@ def mld_profile(
         layer.
     ref_depth : float
         Reference depth (positive, in m).
-    verbose : bool
-        Log why the MLD could not be determined.
 
     Returns
     -------
     polars.DataFrame
-        One row with columns ``mld`` (positive, NaN if undetermined) and
-        ``time`` (time of the first observation in the profile).
+        One row per profile with columns ``mld`` (positive, NaN if no
+        observation lies within 5 m of ``ref_depth`` or the threshold is never
+        exceeded) and ``time`` (time of the first observation in the profile).
     """
-    divenum = df["PROFILE_NUMBER"].first()
-    ptime = df["time"].first()
-    df = df.with_columns(pl.col("depth").neg()).drop_nulls(subset=[variable, "depth"])
+    profile = "PROFILE_NUMBER"
+    data = frame.lazy().select("time", "depth", profile, variable)
+    starts = data.group_by(profile).agg(pl.col("time").min())
 
-    message = None
-    mld = np.nan
-    if len(df) == 0:
-        message = f"no observations found for specified variable in dive {divenum}"
-    elif np.nanmin(np.abs(df["depth"] + ref_depth)) > 5:
-        message = f"no observations within 5 m of ref_depth for dive {divenum}"
-    else:
-        # profile_direction is not available for GDAC data, infer it from depth
-        direction = 1 if (df["depth"].first() > df["depth"].last()) else -1
-        # arrays in order of increasing depth
-        var_arr = df[variable][::direction]
-        depth = df["depth"][::direction]
-        i = np.nanargmin(np.abs(depth + ref_depth))
-        dd = var_arr - var_arr[int(i)]
-        # mask out all values that are shallower than ref_depth
-        dd[depth > ref_depth] = np.nan
-        if len(dd.filter(abs(dd) > thresh)) > 0:
-            mld = depth[int(np.argmax(abs(dd) > thresh))]
-        else:
-            message = (
-                "threshold criterion never true (all mixed or shallow profile) "
-                f"for profile {divenum}"
-            )
-    if verbose and message:
-        logger.info(message)
-    return pl.DataFrame({"mld": [-mld], "time": [ptime]})
+    valid = data.drop_nulls([variable, "depth"]).filter(
+        pl.col(variable).is_not_nan() & pl.col("depth").is_not_nan()
+    )
+    distance = (pl.col("depth") - ref_depth).abs()
+    reference = valid.group_by(profile).agg(
+        ref_value=pl.col(variable).sort_by(distance).first(),
+        ref_distance=distance.min(),
+    )
+    mld = (
+        valid.join(reference, on=profile)
+        .filter(
+            (pl.col("ref_distance") <= 5)
+            & (pl.col("depth") >= ref_depth)
+            & ((pl.col(variable) - pl.col("ref_value")).abs() > thresh)
+        )
+        .group_by(profile)
+        .agg(mld=pl.col("depth").min())
+    )
+    return (
+        starts.join(mld, on=profile, how="left")
+        .select(pl.col("mld").cast(pl.Float64).fill_null(np.nan), "time")
+        .collect()
+    )
