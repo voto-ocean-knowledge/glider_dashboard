@@ -32,3 +32,29 @@ def test_mld_profile_without_reference_depth_data(make_mission):
     )
     result = mld_profile(df, "temperature", thresh=0.3, ref_depth=5, verbose=False)
     assert np.isnan(result["mld"].item())
+
+
+def test_mld_profile_without_observations(make_mission, caplog):
+    df = (
+        make_mission("2024-01-01")
+        .filter(pl.col("profile_num") == 1)
+        .with_columns(pl.lit(None, dtype=pl.Float32).alias("temperature"))
+    )
+    result = mld_profile(df, "temperature", thresh=0.3, ref_depth=5, verbose=True)
+    assert np.isnan(result["mld"].item())
+    assert "no observations found" in caplog.text
+
+
+def test_mld_profile_fully_mixed(make_mission, caplog):
+    # the mixed layer extends below the deepest observation at 59 m
+    df = make_mission("2024-01-01", mixed_layer=100.0).filter(pl.col("profile_num") == 1)
+    result = mld_profile(df, "temperature", thresh=0.3, ref_depth=5, verbose=True)
+    assert np.isnan(result["mld"].item())
+    assert result["time"].item() == df["time"].first()
+    assert "threshold criterion never true" in caplog.text
+
+
+def test_mld_profile_quiet_unless_verbose(make_mission, caplog):
+    df = make_mission("2024-01-01", mixed_layer=100.0).filter(pl.col("profile_num") == 1)
+    mld_profile(df, "temperature", thresh=0.3, ref_depth=5, verbose=False)
+    assert caplog.text == ""
