@@ -13,7 +13,10 @@ or, for development, from a clone of the repository:
 
    git clone https://github.com/voto-ocean-knowledge/glider_dashboard.git
    cd glider_dashboard
-   pip install -e ".[test]"
+   pip install -e ".[dev]"
+   pre-commit install
+
+See :doc:`contributing` for how to run the tests and linters.
 
 Conda users can create an environment with all dependencies first:
 

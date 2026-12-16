@@ -58,7 +58,8 @@ every two hours: `glider-dashboard serve --restart-hours 2 --config production.y
 ```bash
 git clone https://github.com/voto-ocean-knowledge/glider_dashboard.git
 cd glider_dashboard
-pip install -e ".[test]"
+pip install -e ".[dev]"
+pre-commit install  # lint and format with ruff on every commit
 pytest
 ```
 
