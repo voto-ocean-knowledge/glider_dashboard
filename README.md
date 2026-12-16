@@ -4,6 +4,7 @@
 [![PyPI](https://img.shields.io/pypi/v/glider-dashboard)](https://pypi.org/project/glider-dashboard/)
 [![Tests](https://github.com/voto-ocean-knowledge/glider_dashboard/actions/workflows/python-package.yml/badge.svg)](https://github.com/voto-ocean-knowledge/glider_dashboard/actions/workflows/python-package.yml)
 [![Coverage Status](https://coveralls.io/repos/github/voto-ocean-knowledge/glider_dashboard/badge.svg?branch=main)](https://coveralls.io/github/voto-ocean-knowledge/glider_dashboard?branch=main)
+[![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 
 A Python program for visualising and interacting with large amounts of ocean glider data,
 downloaded from the [Voice of the Ocean ERDDAP](https://erddap.observations.voiceoftheocean.org/erddap/)
@@ -27,7 +28,7 @@ Everything that controls what is downloaded and where it is stored lives in one 
 glider-dashboard init-config      # writes an annotated glider_dashboard.yaml
 ```
 
-Edit it — for example to pick specific missions:
+Edit this YAML -- for example to pick specific missions:
 
 ```yaml
 data_dir: glider_dashboard_data
