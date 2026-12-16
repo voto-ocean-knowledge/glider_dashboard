@@ -22,5 +22,6 @@ dependencies:
   - xarray
   - pytest
   - pytest-cov
+  - pre-commit
   - hatchling
   - hatch-vcs

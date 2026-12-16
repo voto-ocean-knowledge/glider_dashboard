@@ -20,9 +20,7 @@ def concat_missions(frames: list[pl.LazyFrame]) -> pl.LazyFrame:
     """
     frames = list(frames)
     for index in range(1, len(frames)):
-        offset = (
-            frames[index - 1].select("profile_num").last().collect()["profile_num"].item()
-        )
+        offset = frames[index - 1].select("profile_num").last().collect()["profile_num"].item()
         frames[index] = frames[index].with_columns(pl.col("profile_num") + offset)
     return pl.concat(frames, how="diagonal_relaxed")
 

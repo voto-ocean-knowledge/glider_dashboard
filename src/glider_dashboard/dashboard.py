@@ -97,9 +97,7 @@ def cbar_range_name(variable: str) -> str:
 def dataset_choices(dataset_ids) -> dict[str, str]:
     """Map display labels (without ``nrt_`` prefix) to mission IDs."""
     return {
-        dsid.removeprefix("nrt_"): dsid
-        for dsid in dataset_ids
-        if not dsid.startswith("delayed_")
+        dsid.removeprefix("nrt_"): dsid for dsid in dataset_ids if not dsid.startswith("delayed_")
     }
 
 
@@ -135,9 +133,7 @@ class GliderDashboard(param.Parameterized):
         label="Institution",
         precedence=HIDDEN,
     )
-    pick_dsids = param.ListSelector(
-        default=[], objects={}, label="DatasetID", precedence=HIDDEN
-    )
+    pick_dsids = param.ListSelector(default=[], objects={}, label="DatasetID", precedence=HIDDEN)
 
     # -- section plots ------------------------------------------------------ #
     pick_variables = param.ListSelector(
@@ -228,9 +224,7 @@ class GliderDashboard(param.Parameterized):
     # -- page controls ------------------------------------------------------ #
     pick_show_metadata = param.Boolean(default=False, label="show metadata")
     pick_show_ctrls = param.Boolean(default=True, label="show controls")
-    pick_show_decoration = param.Boolean(
-        default=False, label="Show mission name and start"
-    )
+    pick_show_decoration = param.Boolean(default=False, label="Show mission name and start")
     pick_create_download = param.Action(
         lambda x: x.param.trigger("pick_create_download"),
         label="Create download link",
@@ -364,9 +358,7 @@ class GliderDashboard(param.Parameterized):
         elif self.pick_toggle == "DatasetID":
             self.param.pick_dsids.precedence = VISIBLE
             self.param.pick_basin.precedence = HIDDEN
-            self.param.pick_institution.precedence = (
-                VISIBLE if self.catalog.has_gdac else HIDDEN
-            )
+            self.param.pick_institution.precedence = VISIBLE if self.catalog.has_gdac else HIDDEN
             missions = self.catalog.missions
             if self.pick_institution != SHOW_ALL_INSTITUTIONS:
                 missions = missions[missions["institution"] == self.pick_institution]
@@ -403,9 +395,7 @@ class GliderDashboard(param.Parameterized):
             .collect()[0, 0]
         )
         profile = self.data_in_view.filter(pl.col("profile_num") == profile_num).collect()
-        nextprofile = self.data_in_view.filter(
-            pl.col("profile_num") == profile_num + 1
-        ).collect()
+        nextprofile = self.data_in_view.filter(pl.col("profile_num") == profile_num + 1).collect()
 
         def profile_curve(profile, variable):
             if "profile_direction" in profile.columns:
@@ -452,7 +442,7 @@ class GliderDashboard(param.Parameterized):
                     filename="dataframe.parquet",
                     align="end",
                 ),
-                styles=dict(background="red"),
+                styles={"background": "red"},
             )
         )
 
@@ -520,9 +510,7 @@ class GliderDashboard(param.Parameterized):
             self.startX = pd.to_datetime(self.pick_startX)
             self.endX = pd.to_datetime(self.pick_endX)
 
-        range_stream = RangeXY(
-            x_range=(self.startX, self.endX), y_range=(self.startY, self.endY)
-        )
+        range_stream = RangeXY(x_range=(self.startX, self.endX), y_range=(self.startY, self.endY))
         range_stream.add_subscriber(self.keep_zoom)
         tap_stream = Tap(x=np.nan, y=np.nan)
         tap_stream.add_subscriber(self.location)
@@ -540,9 +528,7 @@ class GliderDashboard(param.Parameterized):
             return pn.Column()
 
         pixel_ratio = 1.0 if self.pick_high_resolution else 0.5
-        dmap_raster = hv.DynamicMap(
-            self.get_xsection_raster, streams=[range_stream, tap_stream]
-        )
+        dmap_raster = hv.DynamicMap(self.get_xsection_raster, streams=[range_stream, tap_stream])
         if self.pick_contour_height:
             cheight = int(self.pick_contour_height / len(self.pick_variables))
         else:
@@ -555,9 +541,7 @@ class GliderDashboard(param.Parameterized):
             else:
                 self.param[cbar_range_name(variable)].precedence = VISIBLE
                 clim = getattr(self, cbar_range_name(variable), (None, None))
-            return rasterize(
-                dmap_raster, aggregator=aggregator, pixel_ratio=pixel_ratio
-            ).opts(
+            return rasterize(dmap_raster, aggregator=aggregator, pixel_ratio=pixel_ratio).opts(
                 invert_yaxis=True,
                 colorbar=True,
                 clim=clim,
@@ -698,9 +682,7 @@ class GliderDashboard(param.Parameterized):
 
         # Table 2: Statistics for the picked variables in "Contour plot options".
         table2 = f"""<b>Picked Variable Statistics</b>
-        {self.stats[["statistic"] + self.pick_variables]._repr_html_()}""".replace(
-            "&quot;", ""
-        )
+        {self.stats[["statistic"] + self.pick_variables]._repr_html_()}""".replace("&quot;", "")
 
         # Table 3: Link the metadata for datasetIDs within the current time period.
         def attribute(attributes, name):
@@ -815,7 +797,10 @@ class GliderDashboard(param.Parameterized):
             # the previous data and statistics for the other plots
             empty = pl.DataFrame(
                 schema={"time": pl.Datetime("ns"), "depth": pl.Float32}
-                | {v: pl.Float32 for v in {*variables, "temperature", "salinity"} - {"time", "depth"}}
+                | {
+                    v: pl.Float32
+                    for v in {*variables, "temperature", "salinity"} - {"time", "depth"}
+                }
             )
             return self.create_single_ds_plot_raster(empty, variables)
 
@@ -926,11 +911,11 @@ class GliderDashboard(param.Parameterized):
         if len(meta) == 0:
             return hv.Overlay()
         labels = pd.DataFrame(
-            dict(
-                time=meta[MIN_TIME].values,
-                y=5,
-                text=meta.index.str.replace("nrt_", ""),
-            )
+            {
+                "time": meta[MIN_TIME].values,
+                "y": 5,
+                "text": meta.index.str.replace("nrt_", ""),
+            }
         )
         return hv.Overlay(
             [
@@ -1124,7 +1109,7 @@ class MetaDashboard(param.Parameterized):
             pattern_shape=dims,
             height=400,
         )
-        fig.update_layout(title=dims, xaxis=dict(rangeslider=dict(visible=True)))
+        fig.update_layout(title=dims, xaxis={"rangeslider": {"visible": True}})
         for d in fig.data:
             d.opacity = 0.7
             d.width = (self.catalog.metadata.deployment_id % 2 + 10) / 12

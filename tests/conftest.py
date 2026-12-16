@@ -76,7 +76,9 @@ def voto_datasets():
         rows[nrt_id] = row
         if has_delayed:
             # delayed-mode data usually extends past the end of the nrt data
-            rows[nrt_id.replace("nrt_", "delayed_")] = row | {MAX_TIME: pd.Timestamp(end) + pd.Timedelta(days=5)}
+            rows[nrt_id.replace("nrt_", "delayed_")] = row | {
+                MAX_TIME: pd.Timestamp(end) + pd.Timedelta(days=5)
+            }
     df = pd.DataFrame.from_dict(rows, orient="index")
     df.index.name = "datasetID"
     return df
