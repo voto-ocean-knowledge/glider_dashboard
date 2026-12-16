@@ -27,9 +27,7 @@ def test_mld_profile_finds_mixed_layer(make_mission, profile):
 
 
 def test_mld_profile_without_reference_depth_data(make_mission):
-    df = make_mission("2024-01-01").filter(
-        (pl.col("profile_num") == 1) & (pl.col("depth") > 30)
-    )
+    df = make_mission("2024-01-01").filter((pl.col("profile_num") == 1) & (pl.col("depth") > 30))
     result = mld_profile(df, "temperature", thresh=0.3, ref_depth=5, verbose=False)
     assert np.isnan(result["mld"].item())
 

@@ -169,7 +169,11 @@ def download_tabledap(
             chunk_file = path.with_name(f"{path.stem}.chunk{i:03d}.nc")
             logger.info(
                 "  %s chunk %d/%d (%s to %s)",
-                dataset_id, i + 1, len(edges) - 1, chunk_start.date(), chunk_stop.date(),
+                dataset_id,
+                i + 1,
+                len(edges) - 1,
+                chunk_start.date(),
+                chunk_stop.date(),
             )
             try:
                 _download_checked(

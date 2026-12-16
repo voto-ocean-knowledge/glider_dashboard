@@ -47,9 +47,9 @@ dashboard = GliderDashboard(catalog)
 
 
 def home():
-    pn.Column(
-        dashboard.create_app_instance(), "[Open Metadata tables](?page=page1)"
-    ).servable(title="Glider Dashboard")
+    pn.Column(dashboard.create_app_instance(), "[Open Metadata tables](?page=page1)").servable(
+        title="Glider Dashboard"
+    )
 
 
 def page1():

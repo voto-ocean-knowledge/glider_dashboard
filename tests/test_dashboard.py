@@ -2,10 +2,10 @@
 
 import datashader as dsh
 import holoviews as hv
-from holoviews.operation.datashader import rasterize
 import numpy as np
 import panel as pn
 import polars as pl
+from holoviews.operation.datashader import rasterize
 
 from glider_dashboard.dashboard import GliderDashboard, cbar_range_name, create_metadata_table
 
@@ -60,7 +60,9 @@ def test_viewport_selects_observatory_missions(catalog):
 
 def test_section_data_and_statistics(catalog):
     dashboard = GliderDashboard(catalog, pick_variables=["temperature", "salinity"])
-    points = dashboard.get_xsection_raster(x_range=(None, None), y_range=(None, None), x=None, y=None)
+    points = dashboard.get_xsection_raster(
+        x_range=(None, None), y_range=(None, None), x=None, y=None
+    )
     assert isinstance(points, hv.Points)
     data = dashboard.data_in_view.collect()
     # two Bornholm missions with 6 profiles each, renumbered consecutively

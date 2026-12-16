@@ -51,9 +51,7 @@ def test_config_found_via_env_and_cwd(tmp_path, monkeypatch):
     assert load_config().selection.latest == 5
 
 
-@pytest.mark.parametrize(
-    "text", ["data_dri: x\n", "selection: {basin: [Bornholm Basin]}\n"]
-)
+@pytest.mark.parametrize("text", ["data_dri: x\n", "selection: {basin: [Bornholm Basin]}\n"])
 def test_unknown_keys_are_rejected(tmp_path, text):
     path = Path("bad.yaml")
     path.write_text(text)

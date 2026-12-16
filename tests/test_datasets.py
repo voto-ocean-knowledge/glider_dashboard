@@ -56,7 +56,9 @@ def test_select_missions_explicit_ids_override_filters(metadata):
 def test_drop_overlaps_keeps_longest_mission_per_start_date():
     meta = pd.DataFrame(
         {
-            datasets.TIME_START: pd.to_datetime(["2024-01-01 08:00", "2024-01-01 12:00", "2024-02-01 00:00"]),
+            datasets.TIME_START: pd.to_datetime(
+                ["2024-01-01 08:00", "2024-01-01 12:00", "2024-02-01 00:00"]
+            ),
             datasets.TIME_END: pd.to_datetime(["2024-01-05", "2024-01-20", "2024-02-10"]),
         },
         index=["short", "long", "other"],
